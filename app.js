@@ -344,7 +344,7 @@
     var busy = false;
     var input = el('input', { type: 'tel', id: 'f-amount', inputmode: 'numeric', maxlength: '6', placeholder: '輸入 ' + info.min + ' ～ ' + info.max + ' 元' });
     var preview = el('div', { class: 'muted', text: '' });
-    var btn = el('button', { class: 'btn', type: 'button', text: '前往 LINE Pay 付款' });
+    var btn = el('button', { class: 'btn', type: 'button', text: '前往付款（信用卡）' });
     function amt() { var s = input.value.trim(); return /^\d+$/.test(s) ? parseInt(s, 10) : 0; }
     function updatePreview() { var a = amt(); preview.textContent = a ? '將獲得 ' + Math.round(a * info.ratio) + ' 點' : ''; }
     input.addEventListener('input', function () { input.value = input.value.replace(/\D/g, ''); updatePreview(); });
@@ -358,13 +358,24 @@
       if (busy) return;
       var a = amt();
       if (a < info.min || a > info.max) { msg.className = 'msg err'; msg.textContent = '請輸入 ' + info.min + ' ～ ' + info.max + ' 元之間的整數金額'; return; }
-      if (!window.confirm('確定以 LINE Pay 儲值 NT$' + a + '（獲得 ' + Math.round(a * info.ratio) + ' 點）？')) return;
+      if (!window.confirm('確定儲值 NT$' + a + '（獲得 ' + Math.round(a * info.ratio) + ' 點）？')) return;
       busy = true; btn.disabled = true;
       msg.className = 'msg';
-      msg.textContent = '前往 LINE Pay…';
+      msg.textContent = '前往付款頁…';
       api('createTopup', { amount: a }).then(function (data) {
-        if (!data.paymentUrl) throw new Error('無法取得付款網址');
-        window.location.href = data.paymentUrl;
+        if (!data.action || !data.fields) throw new Error('無法建立付款，請稍後再試');
+        var f = document.createElement('form');
+        f.method = 'POST';
+        f.action = data.action;
+        Object.keys(data.fields).forEach(function (k) {
+          var i = document.createElement('input');
+          i.type = 'hidden';
+          i.name = k;
+          i.value = data.fields[k];
+          f.appendChild(i);
+        });
+        document.body.appendChild(f);
+        f.submit();
       }).catch(function (err) {
         msg.className = 'msg err';
         msg.textContent = err.message;
