@@ -281,7 +281,7 @@
         box.appendChild(el('div', { class: 'row' }, [
           el('div', { class: 'row-main' }, [
             el('div', { class: 'row-title', text: qtyText + '｜' + r.method }),
-            el('div', { class: 'muted small', text: r.time })
+            el('div', { class: 'muted small', text: r.time + (r.tracking ? '｜物流單號 ' + r.tracking : '') })
           ]),
           el('div', {}, side)
         ]));
