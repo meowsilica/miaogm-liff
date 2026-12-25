@@ -38,18 +38,34 @@
     return el('div', { class: 'topbar' }, [el('h1', { text: title }), close]);
   }
 
-  function api(action, data) {
+  // 只讀取資料的 action：回應異常或連線失敗時自動重試一次（寫入類不重試，避免重複送出）
+  var READ_ACTIONS = ['getAccount', 'getHistory', 'getPlans', 'getPickups', 'getTopupInfo'];
+
+  function api(action, data, retried) {
     var body = JSON.stringify(Object.assign({ action: action, dealerId: dealerId, idToken: idToken }, data || {}));
     return fetch(API_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: body
-    }).then(function (res) { return res.json(); }).then(function (json) {
+    }).then(function (res) {
+      return res.text().then(function (t) {
+        try { return JSON.parse(t); } catch (e) {
+          var snippet = String(t || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+          var bad = new Error('伺服器回應異常，請稍後再試（' + action + '／HTTP ' + res.status + (snippet ? '／' + snippet : '') + '）');
+          bad.badResponse = true;
+          throw bad;
+        }
+      });
+    }).then(function (json) {
       if (!json.ok) {
         if (json.expired) { liff.logout(); liff.login({ redirectUri: location.href }); }
         throw new Error(json.error || '發生錯誤');
       }
       return json.data;
+    }).catch(function (err) {
+      var retryable = !retried && READ_ACTIONS.indexOf(action) >= 0 && err && (err.badResponse || err.name === 'TypeError');
+      if (!retryable) throw err;
+      return new Promise(function (r) { setTimeout(r, 800); }).then(function () { return api(action, data, true); });
     });
   }
 
@@ -467,7 +483,10 @@
       if (!idToken) { liff.logout(); liff.login({ redirectUri: location.href }); return; }
       return route();
     }).catch(function (err) {
-      showError(err && err.message ? err.message : '載入失敗，請稍後再試');
+      var m = err && err.message ? err.message : '載入失敗，請稍後再試';
+      // 非伺服器訊息的瀏覽器錯誤，附上錯誤類型方便排查
+      if (err && !err.badResponse && err.name && err.name !== 'Error') m = '頁面錯誤（' + err.name + '）：' + m;
+      showError(m);
     });
   }
 
