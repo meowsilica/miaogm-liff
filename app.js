@@ -163,7 +163,7 @@
     clear();
     app.appendChild(topbar('兌換寄倉'));
     if (acct.status === '待補資料') {
-      app.appendChild(el('div', { class: 'card' }, [el('div', { class: 'muted', text: '請先到「我的帳戶」完成基本資料，才能兌換。' })]));
+      app.appendChild(needProfileCard('請先完成會員註冊（姓名、手機），才能兌換。'));
       return;
     }
     var pointsNum = el('div', { class: 'num', text: String(acct.points) });
@@ -223,11 +223,18 @@
     refreshButtons();
   }
 
+  // 未註冊時顯示的提示卡，按鈕直接到「我的帳戶」填資料
+  function needProfileCard(text) {
+    var go = el('button', { class: 'btn', type: 'button', text: '前往註冊' });
+    go.addEventListener('click', function () { window.location.href = location.pathname + '?page=account'; });
+    return el('div', { class: 'card' }, [el('div', { class: 'muted', text: text }), go]);
+  }
+
   function renderPickup(acct, info) {
     clear();
     app.appendChild(topbar('申請取貨'));
     if (acct.status === '待補資料') {
-      app.appendChild(el('div', { class: 'card' }, [el('div', { class: 'muted', text: '請先到「我的帳戶」完成基本資料，才能申請取貨。' })]));
+      app.appendChild(needProfileCard('請先完成會員註冊（姓名、手機），才能申請取貨。'));
       return;
     }
     var bs = info.boxSize || 6;
@@ -236,15 +243,20 @@
       if (!b) return r + ' 包';
       return b + ' 箱' + (r ? ' ' + r + ' 包' : '');
     }
-    function maxBoxes() { return Math.floor(info.available / bs); }
+    // 可申請量不足一箱時改以「包」為單位，一箱以上仍以整箱申請
+    function bagMode() { return info.available > 0 && info.available < bs; }
+    function unit() { return bagMode() ? 1 : bs; }
+    function maxUnits() { return bagMode() ? info.available : Math.floor(info.available / bs); }
+    function qtyLabel(n) { return bagMode() ? n + ' 包' : n + ' 箱（' + (n * bs) + ' 包）'; }
     var stockNum = el('div', { class: 'num', text: fmt(info.stock) });
-    var availNum = el('div', { class: 'num', text: maxBoxes() + ' 箱' });
+    var availLabel = el('div', { class: 'label', text: '可申請（整箱）' });
+    var availNum = el('div', { class: 'num', text: '' });
     app.appendChild(el('div', { class: 'banner' }, [
       el('div', { class: 'banner-item' }, [el('div', { class: 'label', text: '寄倉庫存' }), stockNum]),
-      el('div', { class: 'banner-item' }, [el('div', { class: 'label', text: '可申請（整箱）' }), availNum])
+      el('div', { class: 'banner-item' }, [availLabel, availNum])
     ]));
-    app.appendChild(el('div', { class: 'muted small', text: '1 箱 = ' + bs + ' 包，以整箱為單位申請。目前僅開放宅配。' }));
-    var boxes = 1, busy = false;
+    app.appendChild(el('div', { class: 'muted small', text: '1 箱 = ' + bs + ' 包，以整箱為單位申請；庫存不足一箱時可單包申請。目前僅開放宅配。' }));
+    var count = 1, lastMode = null, busy = false;
     var qtyNum = el('div', { class: 'num', text: '' });
     var minus = el('button', { class: 'btn small-btn', type: 'button', text: '－' });
     var plus = el('button', { class: 'btn small-btn', type: 'button', text: '＋' });
@@ -259,15 +271,18 @@
     var listBox = el('div');
 
     function sync() {
-      var mx = maxBoxes();
-      if (boxes > mx) boxes = Math.max(1, mx);
-      qtyNum.textContent = boxes + ' 箱（' + (boxes * bs) + ' 包）';
+      var bm = bagMode();
+      if (bm !== lastMode) { count = 1; lastMode = bm; }
+      var mx = maxUnits();
+      if (count > mx) count = Math.max(1, mx);
+      qtyNum.textContent = qtyLabel(count);
       stockNum.textContent = fmt(info.stock);
-      availNum.textContent = mx + ' 箱';
-      minus.disabled = busy || boxes <= 1;
-      plus.disabled = busy || boxes >= mx;
+      availLabel.textContent = bm ? '可申請（不足一箱，可單包）' : '可申請（整箱）';
+      availNum.textContent = bm ? info.available + ' 包' : mx + ' 箱';
+      minus.disabled = busy || count <= 1;
+      plus.disabled = busy || count >= mx;
       submit.disabled = busy || mx < 1;
-      submit.textContent = mx < 1 ? '庫存不足一箱，無法申請' : (busy ? '送出中…' : '送出申請');
+      submit.textContent = mx < 1 ? '目前沒有可申請的庫存' : (busy ? '送出中…' : '送出申請');
     }
 
     function renderList() {
@@ -305,8 +320,8 @@
       listBox.appendChild(box);
     }
 
-    minus.addEventListener('click', function () { if (boxes > 1) { boxes--; sync(); } });
-    plus.addEventListener('click', function () { if (boxes < maxBoxes()) { boxes++; sync(); } });
+    minus.addEventListener('click', function () { if (count > 1) { count--; sync(); } });
+    plus.addEventListener('click', function () { if (count < maxUnits()) { count++; sync(); } });
     submit.addEventListener('click', function () {
       if (busy) return;
       msg.className = 'msg';
@@ -317,13 +332,13 @@
       if (!rcp) { msg.className = 'msg err'; msg.textContent = '請填寫收件人'; return; }
       if (!/^09\d{8}$/.test(tel)) { msg.className = 'msg err'; msg.textContent = '收件電話需為 09 開頭共 10 碼'; return; }
       if (!addr) { msg.className = 'msg err'; msg.textContent = '請填寫收件地址'; return; }
-      if (!window.confirm('確定申請宅配 ' + boxes + ' 箱（' + (boxes * bs) + ' 包）？')) return;
+      if (!window.confirm('確定申請宅配 ' + qtyLabel(count) + '？')) return;
       busy = true; sync();
-      api('createPickup', { qty: boxes * bs, method: '宅配', recipient: rcp, phone: tel, address: addr, note: note.value.trim(), requestId: newRequestId() }).then(function (data) {
+      api('createPickup', { qty: count * unit(), method: '宅配', recipient: rcp, phone: tel, address: addr, note: note.value.trim(), requestId: newRequestId() }).then(function (data) {
         info = data.info;
         msg.className = 'msg ok';
         msg.textContent = data.duplicate ? '此筆申請已送出' : '申請已送出，店家會盡快處理';
-        boxes = 1;
+        count = 1;
         note.value = '';
       }).catch(function (err) {
         msg.className = 'msg err';
@@ -350,7 +365,7 @@
     clear();
     app.appendChild(topbar('儲值'));
     if (acct.status === '待補資料') {
-      app.appendChild(el('div', { class: 'card' }, [el('div', { class: 'muted', text: '請先到「我的帳戶」完成基本資料，才能儲值。' })]));
+      app.appendChild(needProfileCard('請先完成會員註冊（姓名、手機），才能儲值。'));
       return;
     }
     app.appendChild(el('div', { class: 'banner' }, [
